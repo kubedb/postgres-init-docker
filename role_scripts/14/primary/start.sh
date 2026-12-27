@@ -195,6 +195,9 @@ SQL
                 "SELECT pg_tde_add_global_key_provider_kmip('${TDE_PROVIDER_NAME}','${TDE_KMIP_ADDR}',${TDE_KMIP_PORT},'${TDE_KMIP_CLIENT_CERT_PATH}','${TDE_KMIP_CLIENT_KEY_PATH}','${TDE_KMIP_CA_PATH}');" || true
             ;;
         file)
+            # pg_tde does not create the keyring's parent directory; a missing one makes
+            # the provider registration fail and leaves the database without a key.
+            mkdir -p "$(dirname "${TDE_FILE_PATH}")"
             psql -U postgres -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c \
                 "SELECT pg_tde_add_database_key_provider_file('${TDE_PROVIDER_NAME}','${TDE_FILE_PATH}');" || true
             ;;
