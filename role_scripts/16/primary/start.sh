@@ -491,7 +491,13 @@ if [[ "$STREAMING" == "synchronous" ]]; then
         done
         names=${names%,}
     fi
-    echo "synchronous_standby_names = '${SYNC_REPLICATION_MODE:-ANY} ${NUM_SYNC_REPLICAS:-1} ("$names")'" >>/tmp/postgresql.conf
+    # A primary started while REPLICAS=1 (the first pod of a PITR restore, before the
+    # PetSet is scaled out) has no standbys to name. "ANY 1 ()" is a syntax error that
+    # persists in postgresql.conf and keeps Postgres from ever starting, so leave the
+    # setting out and let the coordinator add the standbys when they join.
+    if [[ -n "$names" ]]; then
+        echo "synchronous_standby_names = '${SYNC_REPLICATION_MODE:-ANY} ${NUM_SYNC_REPLICAS:-1} ("$names")'" >>/tmp/postgresql.conf
+    fi
 fi
 
 # ref: https://superuser.com/a/246841/985093
