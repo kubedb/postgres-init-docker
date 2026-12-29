@@ -99,6 +99,24 @@ if [[ "${TDE_ENABLED:-false}" == "true" ]]; then
     echo "pg_tde.cipher = '${TDE_CIPHER:-aes_128}'" >>/tmp/postgresql.conf
 fi
 cat /run_scripts/role/postgresql.conf >>/tmp/postgresql.conf
+
+# Hot-standby recovery refuses to start (and replay then never ends) when any of these settings is
+# lower than on the server that took the base backup. The sidekick has no /etc/config, so raise each
+# one to at least the value recorded in pg_control.
+raise_to_controldata() {
+    local guc="$1" label="$2" ctl cur
+    ctl=$(pg_controldata "$PGDATA" 2>/dev/null | sed -n "s/^${label} setting:[[:space:]]*//p" | head -1)
+    [[ "$ctl" =~ ^[0-9]+$ ]] || return 0
+    cur=$(grep -E "^[[:space:]]*${guc}[[:space:]]*=" /tmp/postgresql.conf | tail -1 | sed -E "s/^[^=]*=[[:space:]]*'?([0-9]+).*/\1/")
+    if [[ ! "$cur" =~ ^[0-9]+$ ]] || ((cur < ctl)); then
+        echo "${guc} = ${ctl}" >>/tmp/postgresql.conf
+    fi
+}
+raise_to_controldata max_connections max_connections
+raise_to_controldata max_worker_processes max_worker_processes
+raise_to_controldata max_wal_senders max_wal_senders
+raise_to_controldata max_prepared_transactions max_prepared_xacts
+raise_to_controldata max_locks_per_transaction max_locks_per_xact
 mv /tmp/postgresql.conf "$PGDATA/postgresql.conf"
 echo "max_replication_slots = 90" >>/tmp/postgresql.conf
 # setup pg_hba.conf for initial start. this one is just for initialization
