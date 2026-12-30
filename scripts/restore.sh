@@ -57,8 +57,12 @@ else
     if [[ "${TDE_ENABLED:-false}" == "true" && "${TDE_ENCRYPT_WAL:-false}" == "true" ]] && command -v pg_tde_restore_encrypt >/dev/null 2>&1; then
       # archived WAL is plaintext (see archive_command); encrypt it with this server's own WAL key while replaying.
       # pg_tde_restore_encrypt stages every segment in a fresh directory under /dev/shm (64Mi in a pod) and wal-g
-      # prefetches the next segments next to its destination file, so keep the prefetch cache on the data volume.
-      export WALG_PREFETCH_DIR=/var/pv/wal-prefetch
+      # prefetches the next segments next to its destination file. Left alone, each call leaks up to a concurrency
+      # worth of prefetched segments in its own staging directory and /dev/shm fills after a few segments. Use one
+      # shared prefetch directory on the same tmpfs (wal-g consumes prefetched files with rename(), so it cannot
+      # be on the data volume) and prefetch a single segment ahead.
+      export WALG_PREFETCH_DIR=/dev/shm/wal-prefetch
+      export WALG_DOWNLOAD_CONCURRENCY=1
       mkdir -p "$WALG_PREFETCH_DIR"
       echo "restore_command = 'pg_tde_restore_encrypt %f %p \"wal-g wal-fetch %%f %%p\"'" >>/tmp/postgresql.conf
     else
@@ -183,7 +187,7 @@ else
 fi
 
 pg_ctl stop -D "$PGDATA" -m fast -w
-rm -rf /var/pv/wal-prefetch
+rm -rf /dev/shm/wal-prefetch
 # Find and output all log files matching the pattern
 for log_file in "$LOG_DIR"/$LOG_FILE_PATTERN; do
     echo "---------------------------------------"
