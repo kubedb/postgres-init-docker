@@ -136,6 +136,9 @@ SQL
                 "SELECT pg_tde_add_global_key_provider_kmip('${TDE_PROVIDER_NAME}','${TDE_KMIP_ADDR}',${TDE_KMIP_PORT},'${TDE_KMIP_CLIENT_CERT_PATH}','${TDE_KMIP_CLIENT_KEY_PATH}','${TDE_KMIP_CA_PATH}');" || true
             ;;
         file)
+            # pg_tde does not create the keyring's parent directory; a missing one makes
+            # the provider registration fail and leaves the database without a key.
+            mkdir -p "$(dirname "${TDE_FILE_PATH}")"
             psql -U postgres -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c \
                 "SELECT pg_tde_add_database_key_provider_file('${TDE_PROVIDER_NAME}','${TDE_FILE_PATH}');" || true
             ;;
@@ -364,7 +367,13 @@ if [[ "$STREAMING" == "synchronous" ]]; then
         done
         names=${names%,}
     fi
-    echo "synchronous_standby_names = '${SYNC_REPLICATION_MODE:-ANY} ${NUM_SYNC_REPLICAS:-1} ("$names")'" >>/tmp/postgresql.conf
+    # A primary started while REPLICAS=1 (the first pod of a PITR restore, before the
+    # PetSet is scaled out) has no standbys to name. "ANY 1 ()" is a syntax error that
+    # persists in postgresql.conf and keeps Postgres from ever starting, so leave the
+    # setting out and let the coordinator add the standbys when they join.
+    if [[ -n "$names" ]]; then
+        echo "synchronous_standby_names = '${SYNC_REPLICATION_MODE:-ANY} ${NUM_SYNC_REPLICAS:-1} ("$names")'" >>/tmp/postgresql.conf
+    fi
 fi
 
 # ref: https://superuser.com/a/246841/985093

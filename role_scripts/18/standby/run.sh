@@ -176,7 +176,13 @@ echo "wal_log_hints = on" >>/tmp/postgresql.conf
 # we are not doing any archiving by default but it's better to have this config in our postgresql.conf file in case of customization.
 echo "archive_mode = always" >>/tmp/postgresql.conf
 if [[ "${WAL_BACKUP_TYPE:-0}" == "WALG" ]]; then
-    echo "archive_command = 'cp %p /var/pv/wal_archive/%f'" >>/tmp/postgresql.conf
+    if [[ "${TDE_ENABLED:-false}" == "true" ]] && command -v pg_tde_archive_decrypt >/dev/null 2>&1; then
+        # pg_tde WAL keys are host-specific, so archive plaintext WAL (percona docs: pg_tde_archive_decrypt).
+        # The wrapper passes unencrypted segments through unchanged. restore.sh re-encrypts on replay.
+        echo "archive_command = 'pg_tde_archive_decrypt %f %p \"cp %%p /var/pv/wal_archive/%%f\"'" >>/tmp/postgresql.conf
+    else
+        echo "archive_command = 'cp %p /var/pv/wal_archive/%f'" >>/tmp/postgresql.conf
+    fi
 else
     echo "archive_command = '/bin/true'" >>/tmp/postgresql.conf
 fi
