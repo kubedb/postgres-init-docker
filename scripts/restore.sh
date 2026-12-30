@@ -54,7 +54,12 @@ else
 
     # setup postgresql.conf
     touch /tmp/postgresql.conf
-    echo "restore_command = 'wal-g wal-fetch %f %p'" >>/tmp/postgresql.conf
+    if [[ "${TDE_ENABLED:-false}" == "true" && "${TDE_ENCRYPT_WAL:-false}" == "true" ]] && command -v pg_tde_restore_encrypt >/dev/null 2>&1; then
+      # archived WAL is plaintext (see archive_command); encrypt it with this server's own WAL key while replaying
+      echo "restore_command = 'pg_tde_restore_encrypt %f %p \"wal-g wal-fetch %%f %%p\"'" >>/tmp/postgresql.conf
+    else
+      echo "restore_command = 'wal-g wal-fetch %f %p'" >>/tmp/postgresql.conf
+    fi
     if [[ "${PITR_TIME:-0}" != "latest" ]]; then
       if [[ "$PITR_LSN" != "" ]]; then
         echo "recovery_target_lsn = '$PITR_LSN'" >>/tmp/postgresql.conf
