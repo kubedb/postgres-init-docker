@@ -46,6 +46,13 @@ if [ ! -e "$PGDATA/PG_VERSION" ]; then
           exit 1
       fi
     fi
+    # DC-DR: the coordinator drops this marker whenever it stages the role scripts without
+    # having allowed initdb (its initdb gate). Running initdb here would start a second,
+    # empty database lineage, so stop and let the coordinator decide again.
+    if [[ -e /run_scripts/role/DCDR_NO_INITDB ]]; then
+        echo "ERROR: no PG_VERSION in $PGDATA, but the DC-DR coordinator did not allow initdb on this pod. Not touching the data directory."
+        exit 1
+    fi
     mkdir -p "$PGDATA"
     rm -rf "$PGDATA"/*
     chmod 0700 "$PGDATA"
